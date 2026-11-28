@@ -9,6 +9,8 @@
  */
 
 const SHEET_CAPTAIN = 'Captain_Cases';
+const CAPTAIN_HEADERS = ['Timestamp', 'Date', 'Customer', 'Type', 'Premium', 'RenewalDate', 'Status', 'PaymentMode', 'InstalmentPaid', 'InstalmentTotal', 'NextDueDate', 'Commission', 'Note'];
+const CAPTAIN_LICENSE_DUE = '2027-04-05'; // ครบกำหนดส่งใบอนุญาตนายหน้า FairDee (05/04/2570)
 const SHEET_HEALTH = 'Health_Log';
 const SHEET_MSTATE = 'Modules_State';
 const SHEET_SOLAR_M = 'Solar_Monthly';
@@ -82,7 +84,7 @@ function ensureSolarHistory_() {
 
 function setupModuleSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
-  modEnsureSheet_(ss, SHEET_CAPTAIN, ['Timestamp', 'Date', 'Customer', 'Type', 'Premium', 'RenewalDate', 'Status']);
+  modEnsureSheet_(ss, SHEET_CAPTAIN, CAPTAIN_HEADERS);
   modEnsureSheet_(ss, SHEET_HEALTH, ['Timestamp', 'Date', 'Activity', 'Minutes', 'Note']);
   ensureSolarHistory_();
   const st = modEnsureSheet_(ss, SHEET_MSTATE, ['Module', 'Key', 'Value', 'UpdatedAt']);
@@ -129,29 +131,113 @@ function modulesCommand_(chat, text) {
   const t = String(text || '').trim();
   const low = t.toLowerCase();
 
-  if (low === '/captain' || low === '/renewals') {
+  if (low === '/captain') {
     const c = captainStatus_();
     if (!c) { send_(chat, '🛡️ ยังไม่มีชีต <code>Captain_Cases</code> (รัน <code>setupModuleSheets()</code> ใน Apps Script ก่อน)'); return true; }
-    send_(chat, '<b>🛡️ สรุป Captain ประกันภัย</b>\n• เคสวันนี้: ' + c.casesToday + ' เคส\n• ใบเสนอราคารอปิด: ' + c.quotesPending + '\n• ใกล้ต่ออายุ (30 วัน): ' + c.renewals + '\n• เบี้ยสะสมเดือนนี้: ' + modFmtNum_(c.premiumMonth) + ' บาท');
+    const licTxt = c.licenseDaysLeft >= 0
+      ? ('เหลือ <b>' + c.licenseDaysLeft + ' วัน</b> (ครบกำหนด 05/04/2570)')
+      : ('เลยกำหนดแล้ว ' + Math.abs(c.licenseDaysLeft) + ' วัน');
+    const instTxt = c.instalmentPending + ' เคส' +
+      (c.instalmentOverdue > 0 ? ' (⚠️ เลยกำหนด ' + c.instalmentOverdue + ')' : '') +
+      (c.instalmentDueSoon > 0 ? ' (🔔 ใกล้ครบ ' + c.instalmentDueSoon + ')' : '');
+    send_(chat,
+      '<b>🛡️ สรุป Captain ประกันภัย (FairDee)</b>\n' +
+      '• เคสวันนี้: ' + c.casesToday + ' เคส · รอปิด/ใบเสนอราคา: ' + c.quotesPending + '\n' +
+      '• ใกล้ต่ออายุ (30 วัน): ' + c.renewals + ' ราย\n' +
+      '• งานผ่อนรอทำรายการ: ' + instTxt + '\n' +
+      '• เบี้ยสะสมเดือนนี้: ' + modFmtNum_(c.premiumMonth) + ' ฿' +
+      (c.commissionMonth > 0 ? ' · ค่าคอมฯ ' + modFmtNum_(c.commissionMonth) + ' ฿' : '') + '\n' +
+      '• ใบอนุญาตนายหน้า: ' + licTxt
+    );
+    return true;
+  }
+
+  if (low === '/renewals') {
+    const c = captainStatus_();
+    if (!c) { send_(chat, '🛡️ ยังไม่มีชีต <code>Captain_Cases</code> (รัน <code>setupModuleSheets()</code> ใน Apps Script ก่อน)'); return true; }
+    const lines = ['<b>📅 รายการใกล้ต่ออายุ & งวดผ่อน Captain</b>'];
+    if (c.renewalList && c.renewalList.length) {
+      lines.push('<b>• ใกล้ต่ออายุ (30 วัน):</b>');
+      c.renewalList.slice(0, 8).forEach(function (x) {
+        lines.push('  - ' + esc_(x.customer) + ' (' + esc_(x.type) + ') · ' + x.renewalDate + ' (อีก ' + x.daysLeft + ' วัน)');
+      });
+    } else {
+      lines.push('• ใกล้ต่ออายุ (30 วัน): ไม่มีรายการ');
+    }
+    if (c.instalmentAlerts && c.instalmentAlerts.length) {
+      lines.push('<b>• งวดผ่อนต้องติดตาม:</b>');
+      c.instalmentAlerts.slice(0, 8).forEach(function (x) {
+        const tag = x.daysLeft < 0 ? ('⚠️ เลยกำหนด ' + Math.abs(x.daysLeft) + ' วัน') : ('ครบใน ' + x.daysLeft + ' วัน');
+        lines.push('  - ' + esc_(x.customer) + ' (' + x.paid + '/' + x.total + ') · ' + x.dueDate + ' · ' + tag);
+      });
+    }
+    send_(chat, lines.join('\n'));
     return true;
   }
 
   if (t.indexOf('ประกัน ') === 0) {
-    const rest = t.slice(7).trim();
+    let rest = t.slice(7).trim();
+    let renewalDate = '';
+    let paymentMode = 'full';
+    let instPaid = 0;
+    let instTotal = 0;
+    let nextDue = '';
+    const renM = rest.match(/\s+ต่ออายุ\s+(\d{4}-\d{2}-\d{2})/i);
+    if (renM) { renewalDate = renM[1]; rest = rest.replace(renM[0], '').trim(); }
+    const instM = rest.match(/\s+ผ่อน\s+(?:(\d+)\/)?(\d+)\s*งวด(?:\s+(\d{4}-\d{2}-\d{2}))?/i);
+    if (instM) {
+      paymentMode = 'instalment';
+      instPaid = instM[1] ? Number(instM[1]) : 1;
+      instTotal = Number(instM[2]) || 10;
+      nextDue = instM[3] || '';
+      rest = rest.replace(instM[0], '').trim();
+    }
     const m = rest.match(/^(.+?)\s+(ชั้น\s*1|2\+|3\+|พ\.ร\.บ\.|อื่นๆ)(?:\s+(\d+(?:\.\d+)?))?$/i);
     if (!m) {
-      send_(chat, 'รูปแบบไม่ถูกต้อง ตัวอย่าง: <code>ประกัน กข1234 ชั้น 1 14500</code>');
+      send_(chat,
+        'รูปแบบไม่ถูกต้อง ตัวอย่าง:\n' +
+        '• <code>ประกัน กข1234 ชั้น 1 14500</code>\n' +
+        '• <code>ประกัน กข1234 ชั้น 1 14500 ต่ออายุ 2027-11-28</code>\n' +
+        '• <code>ประกัน กข1234 2+ 7900 ผ่อน 1/10 งวด 2026-12-15</code>'
+      );
       return true;
     }
     const ss = SpreadsheetApp.getActiveSpreadsheet();
-    const sh = modEnsureSheet_(ss, SHEET_CAPTAIN, ['Timestamp', 'Date', 'Customer', 'Type', 'Premium', 'RenewalDate', 'Status']);
+    const sh = modEnsureSheet_(ss, SHEET_CAPTAIN, CAPTAIN_HEADERS);
     const customer = m[1].trim();
     const type = m[2].replace(/\s+/g, ' ');
     const prem = Number(m[3]) || 0;
+    const status = paymentMode === 'instalment' ? 'instalment' : 'open';
     const now = new Date();
-    sh.appendRow([now, modFmtDate_(now), customer, type, prem, '', 'open']);
+    sh.appendRow([now, modFmtDate_(now), customer, type, prem, renewalDate, status, paymentMode, instPaid, instTotal, nextDue, 0, '']);
     if (typeof logEvent_ === 'function') logEvent_('Captain เพิ่มเคส: ' + customer);
-    send_(chat, '🛡️ บันทึกเคส Captain แล้ว: <b>' + esc_(customer) + '</b> (' + esc_(type) + ')' + (prem ? ' · เบี้ย ' + modFmtNum_(prem) + ' ฿' : ''));
+    const extra = (paymentMode === 'instalment' ? ' · ผ่อน ' + instPaid + '/' + instTotal + (nextDue ? ' งวดถัดไป ' + nextDue : '') : '') +
+      (renewalDate ? ' · ต่ออายุ ' + renewalDate : '');
+    send_(chat, '🛡️ บันทึกเคส Captain แล้ว: <b>' + esc_(customer) + '</b> (' + esc_(type) + ')' + (prem ? ' · เบี้ย ' + modFmtNum_(prem) + ' ฿' : '') + extra);
+    return true;
+  }
+
+  if (t.indexOf('อัปเดตประกัน ') === 0) {
+    const rest = t.slice(13).trim();
+    const m = rest.match(/^(.+?)\s+(open|quote|closed|instalment|cancelled)$/i);
+    if (!m) {
+      send_(chat, 'ตัวอย่าง: <code>อัปเดตประกัน กข1234 closed</code> (สถานะ: open, quote, instalment, closed, cancelled)');
+      return true;
+    }
+    const ok = captainUpdateCase_(m[1].trim(), { status: m[2].toLowerCase() });
+    send_(chat, ok ? ('🛡️ อัปเดตสถานะ <b>' + esc_(m[1].trim()) + '</b> เป็น <code>' + m[2].toLowerCase() + '</code> แล้ว') : ('ไม่พบเคสของ <b>' + esc_(m[1].trim()) + '</b>'));
+    return true;
+  }
+
+  if (t.indexOf('จ่ายงวด ') === 0) {
+    const rest = t.slice(8).trim();
+    const m = rest.match(/^(.+?)(?:\s+(\d{4}-\d{2}-\d{2}))?$/);
+    if (!m || !m[1].trim()) {
+      send_(chat, 'ตัวอย่าง: <code>จ่ายงวด กข1234 2026-12-28</code>');
+      return true;
+    }
+    const res = captainPayInstalment_(m[1].trim(), m[2] || '');
+    send_(chat, res ? ('🛡️ บันทึกงวดผ่อน <b>' + esc_(m[1].trim()) + '</b> (' + res.paid + '/' + res.total + ')' + (res.status === 'closed' ? ' · ครบแล้ว 🎉' : '')) : ('ไม่พบเคสผ่อนของ <b>' + esc_(m[1].trim()) + '</b>'));
     return true;
   }
 
@@ -418,8 +504,11 @@ function sendMorningBriefing_(chat) {
     lines.push('🚖 <b>Driver:</b> วันนี้ ' + j.count + ' เที่ยว · รายได้ ' + modFmtNum_(j.gross) + ' บาท');
   }
   if (c) {
-    lines.push('🛡️ <b>Captain:</b> เคสวันนี้ ' + c.casesToday + ' · รอปิด ' + c.quotesPending + ' · ใกล้ต่ออายุ ' + c.renewals);
+    lines.push('🛡️ <b>Captain:</b> เคสวันนี้ ' + c.casesToday + ' · รอปิด ' + c.quotesPending + ' · ใกล้ต่ออายุ ' + c.renewals + ' · ผ่อนรอทำ ' + (c.instalmentPending || 0));
     if (c.renewals > 0) alerts.push('🛡️ มีกรมธรรม์ใกล้ต่ออายุ ' + c.renewals + ' ราย');
+    if (c.instalmentOverdue > 0) alerts.push('⚠️ งวดผ่อนประกันเลยกำหนด ' + c.instalmentOverdue + ' เคส (เสี่ยงเรียกเงินคืน)');
+    else if (c.instalmentDueSoon > 0) alerts.push('🔔 งวดผ่อนประกันใกล้ครบกำหนด ' + c.instalmentDueSoon + ' เคส');
+    if (c.licenseDaysLeft >= 0 && c.licenseDaysLeft <= 150) alerts.push('🪪 ส่งใบอนุญาตนายหน้า FairDee เหลือ ' + c.licenseDaysLeft + ' วัน (ครบ 05/04/2570)');
   }
   if (p) {
     lines.push('📈 <b>Take Profit:</b> ' + esc_(p.pair) + ' (' + (p.eaOn ? 'ON' : 'OFF') + ') · วันนี้ ' + (p.dayPl >= 0 ? '+' : '') + p.dayPl + '$ · DD ' + p.ddPct + '%');
@@ -460,6 +549,47 @@ function modulesStatus_() {
   };
 }
 
+function captainLicenseDaysLeft_() {
+  const dueMs = new Date(CAPTAIN_LICENSE_DUE + 'T23:59:59+07:00').getTime();
+  return Math.ceil((dueMs - Date.now()) / 86400000);
+}
+
+function captainUpdateCase_(customerQuery, patch) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_CAPTAIN);
+  if (!sh || sh.getLastRow() <= 1) return false;
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(sh.getLastColumn(), CAPTAIN_HEADERS.length)).getValues();
+  const q = String(customerQuery || '').toLowerCase();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i][2] || '').toLowerCase().indexOf(q) >= 0) {
+      const rNum = i + 2;
+      if (patch.status) sh.getRange(rNum, 7).setValue(patch.status);
+      if (patch.renewalDate !== undefined) sh.getRange(rNum, 6).setValue(patch.renewalDate);
+      if (typeof logEvent_ === 'function') logEvent_('Captain อัปเดตเคส: ' + rows[i][2]);
+      return true;
+    }
+  }
+  return false;
+}
+
+function captainPayInstalment_(customerQuery, nextDueDate) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_CAPTAIN);
+  if (!sh || sh.getLastRow() <= 1) return null;
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, Math.max(sh.getLastColumn(), CAPTAIN_HEADERS.length)).getValues();
+  const q = String(customerQuery || '').toLowerCase();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i][2] || '').toLowerCase().indexOf(q) >= 0) {
+      const rNum = i + 2;
+      const total = Number(rows[i][9]) || 10;
+      const paid = Math.min(total, (Number(rows[i][8]) || 0) + 1);
+      const status = paid >= total ? 'closed' : 'instalment';
+      sh.getRange(rNum, 7, 1, 5).setValues([[status, 'instalment', paid, total, paid >= total ? '' : (nextDueDate || rows[i][10] || '')]]);
+      if (typeof logEvent_ === 'function') logEvent_('Captain จ่ายงวด: ' + rows[i][2] + ' (' + paid + '/' + total + ')');
+      return { paid: paid, total: total, status: status };
+    }
+  }
+  return null;
+}
+
 function captainStatus_() {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_CAPTAIN);
   if (!sh) return null;
@@ -467,20 +597,70 @@ function captainStatus_() {
   const todayStr = modFmtDate_(new Date());
   const ym = modFmtMonth_(new Date());
   let casesToday = 0, quotesPending = 0, renewals = 0, premiumMonth = 0;
+  let instalmentPending = 0, instalmentOverdue = 0, instalmentDueSoon = 0, commissionMonth = 0;
+  const renewalList = [];
+  const instalmentAlerts = [];
   const nowMs = Date.now();
   rows.forEach(function (r) {
-    const dStr = String(r[1] || '');
+    const dStr = r[1] instanceof Date ? modFmtDate_(r[1]) : String(r[1] || '');
+    const customer = String(r[2] || '');
+    const type = String(r[3] || '');
     const prem = Number(r[4]) || 0;
     const status = String(r[6] || '').toLowerCase();
+    const payMode = String(r[7] || '').toLowerCase();
+    const instPaid = Number(r[8]) || 0;
+    const instTotal = Number(r[9]) || 0;
+    const nextDueRaw = r[10];
+    const comm = Number(r[11]) || 0;
+
     if (dStr === todayStr) casesToday++;
     if (status === 'open' || status === 'quote') quotesPending++;
-    if (dStr.indexOf(ym) === 0) premiumMonth += prem;
+    if (dStr.indexOf(ym) === 0) {
+      premiumMonth += prem;
+      commissionMonth += comm;
+    }
     if (r[5]) {
       const rd = new Date(r[5]).getTime();
-      if (!isNaN(rd) && rd >= nowMs && rd <= nowMs + 30 * 86400000) renewals++;
+      if (!isNaN(rd) && rd >= nowMs - 86400000 && rd <= nowMs + 30 * 86400000) {
+        renewals++;
+        const renStr = r[5] instanceof Date ? modFmtDate_(r[5]) : String(r[5]);
+        renewalList.push({ customer: customer, type: type, renewalDate: renStr, daysLeft: Math.ceil((rd - nowMs) / 86400000) });
+      }
+    }
+    const isInst = status === 'instalment' || (payMode === 'instalment' && status !== 'closed' && status !== 'cancelled');
+    if (isInst) {
+      instalmentPending++;
+      if (nextDueRaw) {
+        const nd = new Date(nextDueRaw).getTime();
+        if (!isNaN(nd)) {
+          const daysLeft = Math.ceil((nd - nowMs) / 86400000);
+          const dueStr = nextDueRaw instanceof Date ? modFmtDate_(nextDueRaw) : String(nextDueRaw);
+          if (daysLeft < 0) {
+            instalmentOverdue++;
+            instalmentAlerts.push({ customer: customer, paid: instPaid, total: instTotal, dueDate: dueStr, daysLeft: daysLeft });
+          } else if (daysLeft <= 7) {
+            instalmentDueSoon++;
+            instalmentAlerts.push({ customer: customer, paid: instPaid, total: instTotal, dueDate: dueStr, daysLeft: daysLeft });
+          }
+        }
+      }
     }
   });
-  return { casesToday: casesToday, renewals: renewals, quotesPending: quotesPending, premiumMonth: premiumMonth, note: 'ข้อมูลจากชีต Captain_Cases' };
+  return {
+    casesToday: casesToday,
+    renewals: renewals,
+    quotesPending: quotesPending,
+    premiumMonth: premiumMonth,
+    commissionMonth: commissionMonth,
+    instalmentPending: instalmentPending,
+    instalmentOverdue: instalmentOverdue,
+    instalmentDueSoon: instalmentDueSoon,
+    licenseDaysLeft: captainLicenseDaysLeft_(),
+    licenseDue: CAPTAIN_LICENSE_DUE,
+    renewalList: renewalList,
+    instalmentAlerts: instalmentAlerts,
+    note: 'ข้อมูลจากชีต Captain_Cases (FairDee)'
+  };
 }
 
 function modStateMap_(mod) {

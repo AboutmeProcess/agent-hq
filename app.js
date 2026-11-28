@@ -214,13 +214,13 @@ const AG = {
     conn: 'เชื่อมแล้วเมื่อมีข้อมูล: เที่ยวบิน (AeroDataBox) และชีต Daily_Jobs ส่วนการดูแลคอมมูนิตี้ยังไม่ได้พัฒนา'
   },
   captain: {
-    role: 'Insurance CRM Agent',
-    duty: 'ดูแลงานแบรนด์ Captain ประกันภัย ดูแลพอร์ตกรมธรรม์ จัดทำใบเสนอราคา ติดตามวันต่ออายุ และประสานงานผ่านแพลตฟอร์มนายหน้าต่างๆ',
+    role: 'Insurance CRM Agent (FairDee)',
+    duty: 'ดูแลงานนายหน้าประกันภัย Captain ร่วมกับโบรกเกอร์ FairDee ติดตามพอร์ตกรมธรรม์ งานผ่อนชำระ วันต่ออายุ และเดดไลน์ส่งใบอนุญาตนายหน้า',
     can: [
-      'แสดงสรุปเคสวันนี้ กรมธรรม์ใกล้หมดอายุ และยอดเบี้ยรอปิดการขาย (พร้อมรองรับข้อมูลจาก Apps Script: d.captain)',
-      'ส่งคำสั่งเช็กเคสและบันทึกเคสประกันใหม่เข้าระบบผ่านบอท'
+      'แสดงสรุปเคสวันนี้ กรมธรรม์ใกล้ต่ออายุ 30 วัน งานผ่อนรอทำรายการ/เลยกำหนด และเดดไลน์ใบอนุญาต FairDee (d.captain)',
+      'บันทึกเคสใหม่ (จ่ายเต็ม/ผ่อนชำระ/วันต่ออายุ) และอัปเดตงวดผ่อนผ่านบอทหรือแดชบอร์ด'
     ],
-    cmds: [['/captain', '🛡️ สรุปเคส Captain'], ['/renewals', '📅 ใกล้ต่ออายุ']],
+    cmds: [['/captain', '🛡️ สรุปเคส Captain'], ['/renewals', '📅 ต่ออายุ & งวดผ่อน']],
     with: ['finance', 'tg', 'script'],
     collab: 'ทำงานร่วมกัน: รายรับและค่าคอมมิชชันจากงานประกันส่งให้ Finance รวมในแผนเงินได้ทันที',
     conn: 'พร้อมรับข้อมูลจาก Apps Script (ฟิลด์ d.captain) · หากยังไม่ส่งข้อมูลจะแสดงสถานะรอเชื่อม'
@@ -812,19 +812,27 @@ function drawExtendedAgents(d, mode) {
     {
       id: 'captain',
       icon: '🛡️',
-      title: 'Captain · ประกันภัย',
+      title: 'Captain · ประกันภัย (FairDee)',
       color: '#6ea8ff',
       data: d.captain,
       render(c, body) {
         const g = E('div', 'ag-metrics');
-        g.appendChild(agMetric('เคสวันนี้', String(c.casesToday ?? 0) + ' เคส'));
+        g.appendChild(agMetric('เคสวันนี้ / รอปิด', String(c.casesToday ?? 0) + ' / ' + String(c.quotesPending ?? 0)));
         g.appendChild(agMetric('ใกล้ต่ออายุ (30 วัน)', String(c.renewals ?? 0) + ' ราย'));
-        g.appendChild(agMetric('ใบเสนอราคารอปิด', String(c.quotesPending ?? 0)));
+        const instOver = Number(c.instalmentOverdue || 0);
+        const instVal = String(c.instalmentPending ?? 0) + ' เคส' + (instOver > 0 ? ' (เลย ' + instOver + ')' : '');
+        g.appendChild(agMetric('งานผ่อนรอทำรายการ', instVal, instOver > 0 ? 'neg' : ''));
         g.appendChild(agMetric('เบี้ยสะสมเดือนนี้', fmt(c.premiumMonth || 0) + ' ฿'));
         body.appendChild(g);
+        if (c.licenseDaysLeft != null) {
+          const licMsg = c.licenseDaysLeft >= 0
+            ? ('🪪 ส่งใบอนุญาต FairDee: เหลือ ' + c.licenseDaysLeft + ' วัน (ครบ 05/04/2570)')
+            : ('⚠️ ใบอนุญาต FairDee เลยกำหนด ' + Math.abs(c.licenseDaysLeft) + ' วัน');
+          body.appendChild(E('p', c.licenseDaysLeft <= 30 ? 'neg' : 'muted', licMsg));
+        }
         if (c.note) body.appendChild(E('p', 'muted', c.note));
       },
-      actions: [['/captain', '🔄 เช็กเคส'], ['f:captain', '➕ เพิ่มเคส']]
+      actions: [['/captain', '🔄 เช็กเคส'], ['/renewals', '📅 ต่ออายุ/ผ่อน'], ['f:captain', '➕ เพิ่มเคส']]
     },
     {
       id: 'profit',
@@ -1010,7 +1018,7 @@ const SAMPLE = {
     { day: 15, name: 'ค่าผ่อนรถ (ตัวอย่าง)', amt: 12088, paid: false, late: true },
     { day: 25, name: 'ค่าคอนโด (ตัวอย่าง)', amt: 9700, paid: false }
   ],
-  captain: { casesToday: 18, renewals: 5, quotesPending: 4, premiumMonth: 148500, note: 'ตัวอย่าง: งานประกันภัยแบรนด์ Captain' },
+  captain: { casesToday: 18, renewals: 12, quotesPending: 4, instalmentPending: 19, instalmentOverdue: 2, instalmentDueSoon: 3, premiumMonth: 148500, commissionMonth: 18500, licenseDaysLeft: 127, note: 'ตัวอย่าง: งานประกันภัย FairDee (FM-146417)' },
   profit: { pair: 'XAUUSD', eaOn: true, dayPl: 42.8, floating: -6.4, gridLevel: 2, ddPct: 1.8, note: 'ตัวอย่าง: Grid + Partial Hedging บน MT5' },
   solar: {
     battery: 19,
@@ -1315,16 +1323,30 @@ function fCaptain(c, out) {
     const o = E('option', '', t); o.value = t; type.appendChild(o);
   });
   const prem = inp('เบี้ยประมาณ (บาท)', 'number');
+  const payMode = E('select');
+  payMode.setAttribute('aria-label', 'วิธีชำระ');
+  [['full', 'จ่ายเต็ม'], ['instalment', 'ผ่อนชำระ']].forEach(([v, lbl]) => {
+    const o = E('option', '', lbl); o.value = v; payMode.appendChild(o);
+  });
+  const renDate = inp('วันต่ออายุ (ไม่บังคับ)', 'date');
+  renDate.title = 'วันต่ออายุกรมธรรม์';
+  const dueDate = inp('งวดถัดไป (ถ้าผ่อน)', 'date');
+  dueDate.title = 'วันครบกำหนดงวดผ่อนถัดไป';
+  dueDate.hidden = true;
+  payMode.onchange = () => { dueDate.hidden = payMode.value !== 'instalment'; };
   const go = E('button', 'pri g', 'บันทึกเคส');
   go.onclick = async () => {
     const n = name.value.trim();
     if (!n) { out.textContent = 'ใส่ชื่อลูกค้าหรือทะเบียนรถก่อน'; return; }
     const p = Number(prem.value) || 0;
-    if (await sendCmd('ประกัน ' + n + ' ' + type.value + (p > 0 ? ' ' + p : ''), { out: out })) {
-      name.value = ''; prem.value = '';
+    let cmd = 'ประกัน ' + n + ' ' + type.value + (p > 0 ? ' ' + p : '');
+    if (renDate.value) cmd += ' ต่ออายุ ' + renDate.value;
+    if (payMode.value === 'instalment') cmd += ' ผ่อน 1/10 งวด' + (dueDate.value ? ' ' + dueDate.value : '');
+    if (await sendCmd(cmd, { out: out })) {
+      name.value = ''; prem.value = ''; renDate.value = ''; dueDate.value = '';
     }
   };
-  c.appendChild(frm(name, type, prem, go));
+  c.appendChild(frm(name, type, prem, payMode, renDate, dueDate, go));
 }
 
 function fHealth(c, out) {
