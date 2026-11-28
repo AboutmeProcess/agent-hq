@@ -195,7 +195,7 @@ function E(tag, cls, txt) {
   return e;
 }
 const fmt = n => Math.round(Number(n) || 0).toLocaleString('en-US');
-const ST0 = 'ยังไม่เชื่อมข้อมูล';
+const ST0 = 'Null';
 const ORDER = ['driver', 'captain', 'profit', 'solar', 'health', 'finance', 'script', 'tg'];
 const sOf = id => S.find(v => v.id === id);
 
@@ -302,11 +302,9 @@ const AG = {
   }
 };
 
-// ---------- ระบบปลดล็อกด้วยรหัสผ่าน 8 หลัก (จดจำ 15 นาที แล้วล็อกอัตโนมัติ) ----------
+// ---------- เชื่อมต่อข้อมูลจริงอัตโนมัติ (ไม่ต้องใส่รหัสผ่านหรือคีย์ใดๆ · ห้ามแสดงข้อมูล Demo) ----------
 const DEFAULT_EXEC_URL = 'https://script.google.com/macros/s/AKfycbzbmx546QsBole-aLJeaUjTrSzQ8CCHYEBBWupKzHPE2E2Ljbj1gqchl0NDicmTNUz9/exec';
-const SESSION_MS = 15 * 60 * 1000;
-const CFG = { url: DEFAULT_EXEC_URL, key: '', exp: 0 };
-let lockTimer = null;
+const CFG = { url: DEFAULT_EXEC_URL };
 
 function getCookieCfg(name) {
   try {
@@ -321,95 +319,25 @@ function setCookieCfg(name, val, sec) {
   } catch (e) {}
 }
 function saveUrl(u) {
-  CFG.url = u;
-  try { localStorage.setItem('hq_url', u); } catch (e) {}
-  setCookieCfg('hq_url', u, 365 * 86400);
-}
-function saveCfg(u, k) {
-  if (u) saveUrl(u);
-  CFG.key = k;
-  CFG.exp = Date.now() + SESSION_MS;
-  try {
-    localStorage.setItem('hq_key', k);
-    localStorage.setItem('hq_exp', String(CFG.exp));
-  } catch (e) {}
-  setCookieCfg('hq_key', k, SESSION_MS / 1000);
-  setCookieCfg('hq_exp', String(CFG.exp), SESSION_MS / 1000);
-  scheduleLock();
-}
-function clearKey() {
-  CFG.key = '';
-  CFG.exp = 0;
-  clearTimeout(lockTimer);
-  try {
-    localStorage.removeItem('hq_key');
-    localStorage.removeItem('hq_exp');
-  } catch (e) {}
-  setCookieCfg('hq_key', '', 0);
-  setCookieCfg('hq_exp', '', 0);
-}
-function isSessionValid() {
-  return !!(CFG.url && CFG.key && CFG.exp > Date.now());
-}
-function scheduleLock() {
-  clearTimeout(lockTimer);
-  if (!CFG.exp) return;
-  const rem = CFG.exp - Date.now();
-  if (rem <= 0) {
-    lockSession(true);
-    return;
-  }
-  lockTimer = setTimeout(() => lockSession(true), rem);
-}
-let lastActTouch = 0;
-function touchActivity() {
-  if (!isSessionValid()) return;
-  const now = Date.now();
-  if (now - lastActTouch < 30000) return;
-  lastActTouch = now;
-  CFG.exp = now + SESSION_MS;
-  try { localStorage.setItem('hq_exp', String(CFG.exp)); } catch (e) {}
-  setCookieCfg('hq_exp', String(CFG.exp), SESSION_MS / 1000);
-  scheduleLock();
-}
-['pointerdown', 'keydown', 'touchstart', 'scroll', 'wheel'].forEach(ev => {
-  window.addEventListener(ev, touchActivity, { passive: true });
-});
-
-function lockSession(showPrompt) {
-  clearKey();
-  if (typeof timer !== 'undefined') clearInterval(timer);
-  if (typeof showOff === 'function') showOff();
-  if (showPrompt && typeof cfgOpen === 'function') {
-    cfgOpen('🔒 ไม่ได้ใช้งานเกิน 15 นาทีแล้ว กรุณากรอกรหัสผ่าน 8 หลักใหม่เพื่อดูข้อมูลจริง');
-  }
+  CFG.url = u || DEFAULT_EXEC_URL;
+  try { localStorage.setItem('hq_url', CFG.url); } catch (e) {}
+  setCookieCfg('hq_url', CFG.url, 365 * 86400);
 }
 
 try {
   CFG.url = localStorage.getItem('hq_url') || getCookieCfg('hq_url') || DEFAULT_EXEC_URL;
-  const k = localStorage.getItem('hq_key') || getCookieCfg('hq_key') || '';
-  const exp = Number(localStorage.getItem('hq_exp') || getCookieCfg('hq_exp') || 0);
-  if (CFG.url) saveUrl(CFG.url);
-  if (k && exp > Date.now()) {
-    CFG.key = k;
-    CFG.exp = exp;
-  } else {
-    clearKey();
-  }
-} catch (e) {}
+  if (CFG.url.indexOf('https://script.google.com/macros/s/') !== 0 || !/\/exec$/.test(CFG.url)) CFG.url = DEFAULT_EXEC_URL;
+  saveUrl(CFG.url);
+} catch (e) { CFG.url = DEFAULT_EXEC_URL; }
 
 (function () {
   try {
     const hp = new URLSearchParams(location.hash.replace(/^#/, ''));
     const sp = new URLSearchParams(location.search);
     const u = hp.get('u') || sp.get('u') || '';
-    const k = hp.get('k') || sp.get('k') || '';
     if (u.indexOf('https://script.google.com/macros/s/') === 0 && /\/exec$/.test(u)) {
       saveUrl(u);
-      if (k.length >= 8) saveCfg(u, k);
-      try {
-        history.replaceState(null, '', location.pathname);
-      } catch (e3) {}
+      try { history.replaceState(null, '', location.pathname); } catch (e3) {}
     }
   } catch (e) {}
 })();
@@ -492,20 +420,11 @@ function fl(k, f) {
 }
 
 function showOff() {
-  setSt({
-    driver: 'ตัวอย่าง · 7 เที่ยว',
-    captain: 'ตัวอย่าง · 18 เคส',
-    profit: 'ตัวอย่าง · XAUUSD',
-    solar: 'ตัวอย่าง · แบต 94%',
-    health: 'ตัวอย่าง · 3/3 วัน',
-    finance: 'ตัวอย่าง · เป้า 4,760',
-    script: 'โหมดตัวอย่าง',
-    tg: 'ยังไม่เชื่อมข้อมูล'
-  });
-  setEv([['#8b97b8', 'ยังไม่เชื่อมข้อมูล (กดปุ่มขวาบนเพื่อเชื่อม)']]);
-  setLog(SAMPLE.log, 'ยังไม่เชื่อมข้อมูล');
+  setSt({});
+  setEv([['#8b97b8', 'Null']]);
+  setLog(null, 'Null');
   setConn('off');
-  renderTabs(SAMPLE, true);
+  renderTabs({}, false);
 }
 
 function applyData(d) {
@@ -552,12 +471,12 @@ function jsonp(u) {
 
 let lastPull = 0;
 async function pull(force, fresh) {
-  if (!CFG.url || !CFG.key) { showOff(); return; }
+  if (!CFG.url) CFG.url = DEFAULT_EXEC_URL;
   if (!force && Date.now() - lastPull < 10000) return;
   lastPull = Date.now();
   const rb = $('refreshBtn');
   if (rb) rb.classList.add('spin');
-  const u = CFG.url + (CFG.url.indexOf('?') >= 0 ? '&' : '?') + 'action=status&k=' + encodeURIComponent(CFG.key) + (fresh !== false ? '&nocache=1' : '');
+  const u = CFG.url + (CFG.url.indexOf('?') >= 0 ? '&' : '?') + 'action=status' + (fresh !== false ? '&nocache=1' : '');
   let d = null;
   let err = '';
   try {
@@ -569,83 +488,54 @@ async function pull(force, fresh) {
     if (rb) rb.classList.remove('spin');
   }
   if (d && d.ok) { applyData(d); setConn('on', d.now); return; }
-  if (d && d.error === 'unauthorized') {
-    clearKey();
-    showOff();
-    cfgOpen('❌ รหัสผ่าน 8 หลักไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง');
-    return;
-  }
-  const msg = d ? (d.error || 'ตอบกลับไม่ถูกต้อง') : err;
+  const msg = d ? (d.error || 'Null') : (err || 'Null');
   setSt({});
   setEv([['#ff6b6b', msg]]);
-  setLog(null, msg);
+  setLog(null, 'Null');
   setConn('err', msg);
-  renderTabs(null, msg);
+  renderTabs({}, msg);
 }
 
 let timer = null;
 function startPoll() {
-  if (!isSessionValid()) { lockSession(true); return; }
-  scheduleLock();
   clearInterval(timer);
   pull(true, true);
   // อัปเดตข้อมูลจริงจาก Apps Script อัตโนมัติทุก 60 วินาที
   timer = setInterval(() => {
-    if (!isSessionValid()) { lockSession(true); return; }
     if (document.visibilityState === 'visible') pull(true, true);
   }, 60000);
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
-  if (CFG.key && !isSessionValid()) { lockSession(true); return; }
-  if (isSessionValid() && Date.now() - lastPull > 10000) pull(true, true);
+  if (document.visibilityState === 'visible' && Date.now() - lastPull > 10000) pull(true, true);
 });
 window.addEventListener('focus', () => {
-  if (CFG.key && !isSessionValid()) { lockSession(true); return; }
-  if (isSessionValid() && Date.now() - lastPull > 10000) pull(true, true);
+  if (Date.now() - lastPull > 10000) pull(true, true);
 });
 
-// Passcode / Config dialog (แสดงเฉพาะช่องรหัสผ่าน 8 หลักเมื่อมีลิงก์เซิร์ฟเวอร์บันทึกไว้แล้ว)
+// Optional server URL dialog (ไม่เด้งอัตโนมัติ)
 const cd = $('cfgd');
 function cfgOpen(notice) {
-  const urlWrap = $('cfgUrlWrap');
-  $('cfgUrl').value = CFG.url || '';
-  $('cfgKey').value = '';
-  if (urlWrap) urlWrap.hidden = !!CFG.url;
-  const remMin = CFG.exp > Date.now() ? Math.ceil((CFG.exp - Date.now()) / 60000) : 0;
-  $('cfgMsg').textContent = notice || (remMin > 0
-    ? '✅ ปลดล็อกอยู่แล้ว (เหลือเวลาอีก ' + remMin + ' นาที)'
-    : '');
+  $('cfgUrl').value = CFG.url || DEFAULT_EXEC_URL;
+  $('cfgMsg').textContent = notice || '';
   cd.classList.add('on');
-  setTimeout(() => { $('cfgKey').focus(); }, 60);
 }
 function cfgClose() { cd.classList.remove('on'); $('cfgBtn').focus(); }
 $('cfgBtn').onclick = () => cfgOpen();
 $('cfgClose').onclick = cfgClose;
-if ($('cfgAdvBtn') && $('cfgUrlWrap')) {
-  $('cfgAdvBtn').onclick = () => { $('cfgUrlWrap').hidden = !$('cfgUrlWrap').hidden; };
-}
-$('cfgKey').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('cfgSave').click(); } });
 $('cfgSave').onclick = () => {
-  const u = ($('cfgUrl').value.trim() || CFG.url || '').trim();
-  const k = $('cfgKey').value.trim();
+  const u = ($('cfgUrl').value.trim() || DEFAULT_EXEC_URL).trim();
   if (u.indexOf('https://script.google.com/macros/s/') !== 0 || !/\/exec$/.test(u)) {
-    if ($('cfgUrlWrap')) $('cfgUrlWrap').hidden = false;
-    $('cfgMsg').textContent = '⚠️ กรุณาเปิดจาก /dash ใน LINE OA ครั้งแรก หรือใส่ลิงก์ /exec ก่อนครับ';
+    $('cfgMsg').textContent = 'ลิงก์ต้องขึ้นต้นด้วย https://script.google.com/macros/s/ และลงท้ายด้วย /exec';
     return;
   }
-  if (k.length < 8) {
-    $('cfgMsg').textContent = '⚠️ กรุณากรอกรหัสผ่าน 8 หลักให้ครบ';
-    return;
-  }
-  saveCfg(u, k);
+  saveUrl(u);
   cfgClose();
   startPoll();
 };
 $('cfgOff').onclick = () => {
-  lockSession(false);
-  try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  saveUrl(DEFAULT_EXEC_URL);
   cfgClose();
+  startPoll();
 };
 
 // ---------- วาดหน้า ----------
@@ -657,8 +547,8 @@ function drawHero(d) {
   h.textContent = '';
   h.appendChild(E('small', '', '🎯 วันนี้ต้องหา'));
   if (!b || b.err) {
-    h.appendChild(E('div', 'big', '—'));
-    h.appendChild(E('small', '', b && b.err ? b.err : 'ยังไม่มีข้อมูลแผนเงิน (อัปเดตสคริปต์เป็น v10 และมีตารางรายจ่าย)'));
+    h.appendChild(E('div', 'big', 'Null'));
+    h.appendChild(E('small', '', b && b.err ? b.err : 'Null'));
     return;
   }
   const big = b.target > 0 ? b.target : (b.shortNow > 0 ? b.shortNow : 0);
@@ -720,26 +610,26 @@ function drawSummary(d) {
   const j = d.jobs;
   const ok = b && !b.err;
   const inc = d.income && d.income.today;
-  box.appendChild(kpi('⚠️', 'ค้าง/ครบวันนี้', ok ? fmt(b.nowSum) : '—', ok ? (b.shortNow > 0 ? 'ขาดเงินสด ' + fmt(b.shortNow) : 'เงินสดพอจ่าย') : '', ok && b.nowSum > 0 ? 'bad' : '', 'late'));
-  box.appendChild(kpi('💵', 'เงินสด', ok ? (b.noCash ? 'ยังไม่บันทึก' : fmt(b.cash)) : '—', ok && b.noCash ? 'พิมพ์ เงินสด ... ในบอท' : '', '', 'cash'));
+  box.appendChild(kpi('⚠️', 'ค้าง/ครบวันนี้', ok ? fmt(b.nowSum) : 'Null', ok ? (b.shortNow > 0 ? 'ขาดเงินสด ' + fmt(b.shortNow) : 'เงินสดพอจ่าย') : 'Null', ok && b.nowSum > 0 ? 'bad' : '', 'late'));
+  box.appendChild(kpi('💵', 'เงินสด', ok ? (b.noCash ? 'Null' : fmt(b.cash)) : 'Null', ok && b.noCash ? 'Null' : '', '', 'cash'));
   const tot = inc ? inc.reduce((a, x) => a + x.gross, 0) : (j ? j.gross : null);
   const n = inc ? inc.reduce((a, x) => a + x.n, 0) : (j ? j.count : 0);
-  box.appendChild(kpi('📥', 'รายได้วันนี้', tot === null ? '—' : fmt(tot), tot === null ? 'ยังไม่มีชีตบันทึกงาน' : (inc && inc.length ? inc.map(x => x.app + ' ' + x.n).join(' · ') : n + ' รายการ'), '', 'income'));
+  box.appendChild(kpi('📥', 'รายได้วันนี้', tot === null ? 'Null' : fmt(tot), tot === null ? 'Null' : (inc && inc.length ? inc.map(x => x.app + ' ' + x.n).join(' · ') : n + ' รายการ'), '', 'income'));
   let nf = null;
   ['BKK', 'DMK'].forEach(ap => {
     const f = d.flights && d.flights[ap];
     if (f && f.list) f.list.up.forEach(x => { if (!nf || x.d < nf[1].d) nf = [ap, x]; });
   });
-  box.appendChild(kpi('✈️', 'เที่ยวบินถัดไป', nf ? nf[1].est + ' ' + nf[1].code : '—', nf ? nf[0] + (typeof nf[1].d === 'number' ? ' · อีก ' + nf[1].d + ' นาที' : '') : 'พิมพ์ /bkk ในบอทเพื่ออัปเดต', '', 'flight'));
+  box.appendChild(kpi('✈️', 'เที่ยวบินถัดไป', nf ? nf[1].est + ' ' + nf[1].code : 'Null', nf ? nf[0] + (typeof nf[1].d === 'number' ? ' · อีก ' + nf[1].d + ' นาที' : '') : 'Null', '', 'flight'));
   const n1 = ok && b.up && b.up[0];
-  box.appendChild(kpi('📅', 'ภาระถัดไป', n1 ? fmt(n1.sum) : '—', n1 ? n1.label + ' · ' + n1.items[0].n : '', '', 'due'));
+  box.appendChild(kpi('📅', 'ภาระถัดไป', n1 ? fmt(n1.sum) : 'Null', n1 ? n1.label + ' · ' + n1.items[0].n : 'Null', '', 'due'));
   const bot = d.bot;
   const e = d.errors;
-  let sv = '—';
-  let ss = 'ยังไม่เชื่อมข้อมูล';
+  let sv = 'Null';
+  let ss = 'Null';
   let cls = '';
   if (bot) {
-    sv = bot.lastSeenMin == null ? 'ยังไม่มีข้อความ' : (bot.lastSeenMin < 60 ? bot.lastSeenMin + ' นาที' : Math.floor(bot.lastSeenMin / 60) + ' ชม.');
+    sv = bot.lastSeenMin == null ? 'Null' : (bot.lastSeenMin < 60 ? bot.lastSeenMin + ' นาที' : Math.floor(bot.lastSeenMin / 60) + ' ชม.');
     ss = 'ข้อความล่าสุดถึงบอท';
     if (e && e.ageMin < 1440) { ss = 'ข้อผิดพลาดล่าสุด ' + e.t + ' น.'; cls = 'bad'; }
   }
@@ -759,14 +649,14 @@ function drawFlights(d) {
     if (f && f.live !== null && f.live !== undefined) b.appendChild(E('span', 'tag', f.live ? 'ข้อมูลสด' : 'ข้อมูลสำรองจากชีต'));
     pn.appendChild(b);
     if (!f || !f.list) {
-      pn.appendChild(E('p', 'muted', 'ยังไม่มีข้อมูลล่าสุด กดปุ่ม ＋ เพื่ออัปเดต'));
+      pn.appendChild(E('p', 'muted', 'Null'));
     } else {
       pn.appendChild(E('div', 'muted', 'กำลังจะลง (ไฮไลต์ฟ้า = ภายใน 30 นาที)'));
       f.list.up.forEach(x => pn.appendChild(frow(x, ap)));
-      if (!f.list.up.length) pn.appendChild(E('p', 'muted', 'ไม่มี'));
+      if (!f.list.up.length) pn.appendChild(E('p', 'muted', 'Null'));
       pn.appendChild(E('div', 'muted', 'ลงแล้วล่าสุด'));
       f.list.landed.forEach(x => pn.appendChild(frow(x, ap)));
-      if (!f.list.landed.length) pn.appendChild(E('p', 'muted', 'ไม่มี'));
+      if (!f.list.landed.length) pn.appendChild(E('p', 'muted', 'Null'));
     }
     box.appendChild(pn);
 
@@ -777,7 +667,7 @@ function drawFlights(d) {
       if (f && f.live !== null && f.live !== undefined) cb.appendChild(E('span', 'tag', f.live ? 'ข้อมูลสด' : 'สำรอง'));
       cpn.appendChild(cb);
       if (!f || !f.list) {
-        cpn.appendChild(E('p', 'muted', 'ยังไม่มีข้อมูลล่าสุด กดปุ่มอัปเดตเที่ยวบินก่อน'));
+        cpn.appendChild(E('p', 'muted', 'Null'));
       } else {
         const makeCard = (x, isLanded) => {
           const card = E('div', 'fl-card' + (isLanded ? ' landed' : ''));
@@ -843,8 +733,8 @@ function drawMoney(d) {
   [pb, tl, inc, bl].forEach(x => { x.textContent = ''; });
 
   if (!b || b.err) {
-    none(pb, b && b.err ? b.err : 'ยังไม่มีข้อมูลแผนเงิน');
-    none(tl, '—');
+    none(pb, b && b.err ? b.err : 'Null');
+    none(tl, 'Null');
   } else {
     pb.appendChild(E('div', 'ln2', '💵 เงินสดตั้งต้น ' + fmt(b.cash) + ' บาท' + (b.noCash ? ' (ยังไม่ได้บันทึก คิดเป็น 0)' : '')));
     b.overdue.forEach(o => pb.appendChild(E('div', 'ln2', '⚠️ ' + o.name + ' ' + fmt(o.amt) + (o.late ? ' (เลยกำหนด)' : ' (ครบวันนี้)'))));
@@ -869,7 +759,7 @@ function drawMoney(d) {
 
   const a = d.daily;
   if (!a) {
-    none(inc, 'ยังไม่มีข้อมูล');
+    none(inc, 'Null');
   } else {
     const tgt = (b && b.target) || 0;
     const mx = Math.max(tgt, ...a.map(x => x.v), 1);
@@ -893,7 +783,7 @@ function drawMoney(d) {
     inc.appendChild(svg);
   }
 
-  if (!d.bills) none(bl, 'ยังไม่มีตารางรายจ่าย');
+  if (!d.bills) none(bl, 'Null');
   else d.bills.forEach(x => {
     const r = E('div', 'row');
     const t = E('div', 't', 'วันที่ ' + x.day);
@@ -1039,15 +929,15 @@ function drawExtendedAgents(d, mode) {
     const head = E('div', 'ag-ch');
     const title = E('strong', '', cfg.icon + ' ' + cfg.title);
     const hasData = !!cfg.data;
-    const badge = E('span', 'ag-badge ' + (isSample ? 'sample' : (hasData ? 'live' : '')),
-      isSample ? 'ตัวอย่าง' : (hasData ? 'เชื่อมแล้ว' : 'รอเชื่อมข้อมูล'));
+    const badge = E('span', 'ag-badge ' + (hasData ? 'live' : ''),
+      hasData ? 'ข้อมูลจริง' : 'Null');
     head.append(title, badge);
     card.appendChild(head);
 
     if (hasData) {
       cfg.render(cfg.data, card);
     } else {
-      card.appendChild(E('p', 'muted', 'ยังไม่มีข้อมูลจาก Apps Script (รองรับฟิลด์ d.' + cfg.id + ' ใน JSON ตอบกลับของ action=status)'));
+      card.appendChild(E('p', 'muted', 'Null'));
     }
 
     const foot = E('div', 'ag-foot');
@@ -1204,11 +1094,7 @@ function renderAgents(d, mode) {
 function renderTabs(d, mode) {
   const bn = $('banner');
   LAST_MODE = mode;
-  if (mode === true) {
-    bn.hidden = false;
-    bn.className = 'banner';
-    bn.textContent = 'โหมดตัวอย่าง: ตัวเลขในทุกส่วนเป็นข้อมูลสมมติ ไม่ใช่ข้อมูลจริง (กดปุ่มขวาบน หรือเปิดจากปุ่ม /dash ในบอทเพื่อเชื่อมข้อมูลจริง)';
-  } else if (typeof mode === 'string') {
+  if (typeof mode === 'string') {
     bn.hidden = false;
     bn.className = 'banner err';
     bn.textContent = 'เชื่อมไม่สำเร็จ: ' + mode;
@@ -1250,10 +1136,7 @@ async function sendCmd(text, o) {
   text = String(text || '').trim();
   const out = o.out || $('cmdOut');
   if (!text || busy) return false;
-  if (!CFG.url || !CFG.key) {
-    showOut(out, 'ยังไม่ได้เชื่อมข้อมูล กดปุ่มขวาบน หรือเปิดจากปุ่ม /dash ในบอทก่อน');
-    return false;
-  }
+  if (!CFG.url) CFG.url = DEFAULT_EXEC_URL;
   if (!o.noConfirm && text.charAt(0) !== '/' && !confirm('ส่งคำสั่งนี้เข้าระบบ?\n\n' + text)) return false;
   busy = true;
   showOut(out, 'กำลังส่ง…');
@@ -1263,7 +1146,7 @@ async function sendCmd(text, o) {
     const r = await fetch(CFG.url + '?action=cmd', {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ k: CFG.key, text: text, rid: rid }),
+      body: JSON.stringify({ text: text, rid: rid }),
       redirect: 'follow'
     });
     const d = await r.json();
@@ -1914,8 +1797,7 @@ try {
 } catch (e) { OFFICE_ON = true; }
 
 $('refreshBtn').onclick = () => {
-  if (CFG.url && CFG.key) pull(true);
-  else showOff();
+  pull(true, true);
 };
 
 const themeBtn = $('themeBtn');
@@ -2184,11 +2066,10 @@ function showMoToast(msg) {
 }
 
 function renderOfficeHud(d, mode) {
-  const isSample = mode === true;
   const chip = $('moModeChip');
   if (chip) {
-    chip.textContent = isSample ? 'DEMO · ข้อมูลตัวอย่าง' : (typeof mode === 'string' ? 'ERR · เชื่อมไม่สำเร็จ' : 'LIVE · ข้อมูลจริง');
-    chip.className = 'mo-chip' + (!isSample && typeof mode !== 'string' ? ' live' : '');
+    chip.textContent = typeof mode === 'string' ? 'ERR · เชื่อมไม่สำเร็จ' : 'LIVE · ข้อมูลจริง';
+    chip.className = 'mo-chip' + (typeof mode !== 'string' ? ' live' : '');
   }
 
   // Top floating agent strip
@@ -2212,13 +2093,13 @@ function renderOfficeHud(d, mode) {
   if (mk) {
     mk.textContent = '';
     const inc = d.income && d.income.today;
-    const rev = inc ? inc.reduce((a, x) => a + x.gross, 0) : (d.jobs ? d.jobs.gross : 0);
-    const trips = inc ? inc.reduce((a, x) => a + x.n, 0) : (d.jobs ? d.jobs.count : 0);
+    const rev = inc ? inc.reduce((a, x) => a + x.gross, 0) : (d.jobs ? d.jobs.gross : null);
+    const trips = inc ? inc.reduce((a, x) => a + x.n, 0) : (d.jobs ? d.jobs.count : null);
     const kpiData = [
-      ['รายได้วันนี้', fmt(rev) + ' ฿'],
-      ['งานวันนี้', trips + ' เที่ยว'],
-      ['เคส Captain', (d.captain ? d.captain.casesToday : '—') + ' เคส'],
-      ['แบต Solar', (d.solar ? d.solar.battery + '%' : '—')]
+      ['รายได้วันนี้', rev != null ? fmt(rev) + ' ฿' : 'Null'],
+      ['งานวันนี้', trips != null ? trips + ' เที่ยว' : 'Null'],
+      ['เคส Captain', d.captain && d.captain.casesToday != null ? d.captain.casesToday + ' เคส' : 'Null'],
+      ['แบต Solar', d.solar && d.solar.battery != null ? d.solar.battery + '%' : 'Null']
     ];
     kpiData.forEach(pair => {
       const box = E('div', 'mo-kpi');
@@ -2372,7 +2253,7 @@ function drawDriverLedger(d) {
   tBox.textContent = '';
 
   if (!dl || !dl.months || !dl.months.length) {
-    sBox.appendChild(E('p', 'note', 'เชื่อมข้อมูลจริงเพื่อดูสรุปรายได้ขับรถรายเดือน (Driver_Ledger) หรือพิมพ์คำสั่ง "ขับรถ Grab 1200 Bolt 500 ไฟ 150" ใน LINE OA'));
+    sBox.appendChild(E('p', 'note', 'Null'));
     return;
   }
 
@@ -2436,8 +2317,4 @@ function drawDriverLedger(d) {
   }
 }
 
-if (isSessionValid()) startPoll();
-else {
-  showOff();
-  cfgOpen();
-}
+startPoll();

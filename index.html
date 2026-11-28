@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>AboutMeProcess</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap">
-  <link rel="stylesheet" href="styles.css?v=20261128">
+  <link rel="stylesheet" href="styles.css?v=20261129">
 </head>
 <body>
   <div class="brand">
@@ -71,7 +71,7 @@
         <div class="mo-hud">
           <div class="mo-hud-l">
             <span class="mo-brand"><i class="mo-live-dot"></i> AboutMeProcess HQ</span>
-            <span class="mo-chip" id="moModeChip">DEMO · ข้อมูลตัวอย่าง</span>
+            <span class="mo-chip" id="moModeChip">LIVE · กำลังโหลด...</span>
             <div class="mo-seg" role="group" aria-label="สลับมุมมอง">
               <button type="button" class="mo-seg-b on" id="moViewOffice" data-v="office">ออฟฟิศ</button>
               <button type="button" class="mo-seg-b" id="moViewList" data-v="list">2D รายการ</button>
@@ -278,15 +278,15 @@
 
   <div id="cfgd" class="ov" role="dialog" aria-modal="true" aria-labelledby="cfgt">
     <div class="sheet">
-      <div class="ahead"><div class="atxt"><h2 id="cfgt">🔒 ปลดล็อกข้อมูลจริง</h2></div></div>
-      <p class="muted" id="cfgDesc">กรอกรหัสผ่าน 8 หลักเพื่อใช้งานข้อมูลจริง (ใช้งานต่อเนื่องไม่ตัด ล็อกอัตโนมัติเมื่อไม่ได้ใช้งานเกิน 15 นาที)</p>
-      <div class="frow"><input id="cfgKey" type="password" inputmode="numeric" placeholder="กรอกรหัสผ่าน 8 หลัก" autocomplete="off" aria-label="รหัสผ่าน 8 หลัก"></div>
-      <div class="frow" id="cfgUrlWrap" hidden><input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" aria-label="ลิงก์ exec"></div>
+      <div class="ahead"><div class="atxt"><h2 id="cfgt">⚙️ ตั้งค่าลิงก์เซิร์ฟเวอร์</h2></div></div>
+      <p class="muted" id="cfgDesc">ระบบเชื่อมต่อข้อมูลจริงอัตโนมัติโดยไม่ต้องใส่รหัสผ่าน หากย้ายลิงก์ /exec ใหม่สามารถแก้ไขได้ที่นี่</p>
+      <div class="frow" id="cfgUrlWrap"><input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off" aria-label="ลิงก์ exec"></div>
+      <div class="frow" hidden><input id="cfgKey" type="hidden" value=""></div>
       <p id="cfgMsg" class="note"></p>
       <div class="frow">
-        <button id="cfgSave" class="pri">🔓 ปลดล็อก</button>
-        <button id="cfgOff" class="pill">🔒 ล็อกทันที</button>
-        <button id="cfgAdvBtn" class="pill" type="button">⚙️ ลิงก์</button>
+        <button id="cfgSave" class="pri">บันทึกและรีเฟรช</button>
+        <button id="cfgOff" class="pill">รีเซ็ตลิงก์เริ่มต้น</button>
+        <button id="cfgAdvBtn" class="pill" type="button" hidden>⚙️ ลิงก์</button>
         <button id="cfgClose" class="pill">ปิด</button>
       </div>
     </div>
@@ -296,8 +296,8 @@
     <div class="sheet" id="sheet"></div>
   </div>
 
-  <script src="assets/sprites.js?v=20261128"></script>
-  <script src="office3d.js?v=20261128"></script>
-  <script src="app.js?v=20261128b"></script>
+  <script src="assets/sprites.js?v=20261129"></script>
+  <script src="office3d.js?v=20261129"></script>
+  <script src="app.js?v=20261129"></script>
 </body>
 </html>

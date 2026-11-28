@@ -47,13 +47,12 @@ function validDashAuth_(k) {
   return (!!dk && k === dk) || (!!pin && k === pin);
 }
 function ok_() { return ContentService.createTextOutput('ok'); }
-function doGet(e) {   // ?action=status&k=DASH_KEY → ข้อมูลสถานะให้หน้าแดชบอร์ด (ไม่เรียก API เที่ยวบิน ไม่เสียโควตา)
+function doGet(e) {   // ?action=status → ข้อมูลสถานะให้หน้าแดชบอร์ดโดยตรง ไม่ต้องใช้รหัสผ่าน
   const p = (e && e.parameter) || {};
   if (p.action === 'line') return ok_();   // ให้ LINE Developers กด Verify Webhook ผ่านทันที
   if (p.action !== 'status') return ContentService.createTextOutput('Driver HQ bot is running');
   let out;
-  if (!validDashAuth_(p.k)) out = { ok: false, error: 'unauthorized' };
-  else {
+  {
     try {
       const cache = CacheService.getScriptCache();
       const cached = p.nocache ? null : cache.get('status_json_v12');
@@ -765,7 +764,6 @@ function webCmd_(e) {
   const json = function (o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); };
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (x) { return json({ ok: false, error: 'bad_request' }); }
-  if (!validDashAuth_(b.k)) return json({ ok: false, error: 'unauthorized' });
   if (String(prop_('DASH_ALLOW_CMD') || '').toLowerCase() !== 'true') return json({ ok: false, error: 'cmd_disabled' });
   const text = String(b.text || '').trim().slice(0, 300);
   if (!text || /^\/dash\b|แดชบอร์ด/i.test(text)) return json({ ok: false, error: 'empty' });
