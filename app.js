@@ -220,7 +220,7 @@ const AG = {
       'แสดงสรุปเคสวันนี้ กรมธรรม์ใกล้ต่ออายุ 30 วัน งานผ่อนรอทำรายการ/เลยกำหนด และเดดไลน์ใบอนุญาต FairDee (d.captain)',
       'บันทึกเคสใหม่ (จ่ายเต็ม/ผ่อนชำระ/วันต่ออายุ) และอัปเดตงวดผ่อนผ่านบอทหรือแดชบอร์ด'
     ],
-    cmds: [['/captain', '🛡️ สรุปเคส Captain'], ['/renewals', '📅 ต่ออายุ & งวดผ่อน']],
+    cmds: [['/captain', '🛡️ สรุปเคส Captain'], ['/renewals', '📅 ต่ออายุ & งวดผ่อน'], ['/partners', '🤝 เครือข่ายสมาชิก']],
     with: ['finance', 'tg', 'script'],
     collab: 'ทำงานร่วมกัน: รายรับและค่าคอมมิชชันจากงานประกันส่งให้ Finance รวมในแผนเงินได้ทันที',
     conn: 'พร้อมรับข้อมูลจาก Apps Script (ฟิลด์ d.captain) · หากยังไม่ส่งข้อมูลจะแสดงสถานะรอเชื่อม'
@@ -823,6 +823,11 @@ function drawExtendedAgents(d, mode) {
         const instVal = String(c.instalmentPending ?? 0) + ' เคส' + (instOver > 0 ? ' (เลย ' + instOver + ')' : '');
         g.appendChild(agMetric('งานผ่อนรอทำรายการ', instVal, instOver > 0 ? 'neg' : ''));
         g.appendChild(agMetric('เบี้ยสะสมเดือนนี้', fmt(c.premiumMonth || 0) + ' ฿'));
+        if (c.partners) {
+          const p = c.partners;
+          g.appendChild(agMetric('เครือข่าย FairDee (สมัคร/ลีด)', String(p.joined ?? 0) + ' / ' + String(p.leads ?? 0)));
+          g.appendChild(agMetric('ส่งทะเบียนแล้ว (Active)', String(p.active ?? 0) + ' คน (' + String(p.activationPct ?? 0) + '%)'));
+        }
         body.appendChild(g);
         if (c.licenseDaysLeft != null) {
           const licMsg = c.licenseDaysLeft >= 0
@@ -832,7 +837,7 @@ function drawExtendedAgents(d, mode) {
         }
         if (c.note) body.appendChild(E('p', 'muted', c.note));
       },
-      actions: [['/captain', '🔄 เช็กเคส'], ['/renewals', '📅 ต่ออายุ/ผ่อน'], ['f:captain', '➕ เพิ่มเคส']]
+      actions: [['/captain', '🔄 เช็กเคส'], ['/renewals', '📅 ต่ออายุ/ผ่อน'], ['/partners', '🤝 สมาชิก'], ['f:captain', '➕ เพิ่มเคส'], ['f:partner', '🤝 รับสมาชิก/ทะเบียน']]
     },
     {
       id: 'profit',
@@ -1018,7 +1023,7 @@ const SAMPLE = {
     { day: 15, name: 'ค่าผ่อนรถ (ตัวอย่าง)', amt: 12088, paid: false, late: true },
     { day: 25, name: 'ค่าคอนโด (ตัวอย่าง)', amt: 9700, paid: false }
   ],
-  captain: { casesToday: 18, renewals: 12, quotesPending: 4, instalmentPending: 19, instalmentOverdue: 2, instalmentDueSoon: 3, premiumMonth: 148500, commissionMonth: 18500, licenseDaysLeft: 127, note: 'ตัวอย่าง: งานประกันภัย FairDee (FM-146417)' },
+  captain: { casesToday: 18, renewals: 12, quotesPending: 4, instalmentPending: 19, instalmentOverdue: 2, instalmentDueSoon: 3, premiumMonth: 148500, commissionMonth: 18500, licenseDaysLeft: 127, partners: { leads: 15, leadsWeek: 6, joined: 68, joinedWeek: 5, active: 28, activationPct: 41, platesTotal: 46 }, note: 'ตัวอย่าง: งานประกันภัย FairDee (FM-146417)' },
   profit: { pair: 'XAUUSD', eaOn: true, dayPl: 42.8, floating: -6.4, gridLevel: 2, ddPct: 1.8, note: 'ตัวอย่าง: Grid + Partial Hedging บน MT5' },
   solar: {
     battery: 19,
@@ -1405,11 +1410,48 @@ function fSolar(c, out) {
   c.appendChild(frm(ym, mpr, mld, msv, mgo));
 }
 
+function fPartner(c, out) {
+  const name = inp('ชื่อสมาชิก / ผู้สนใจ');
+  const contact = inp('เบอร์โทร หรือ LINE');
+  const seg = E('select');
+  seg.setAttribute('aria-label', 'กลุ่มสมาชิก');
+  [['driver', 'คนขับรถ (The Driver TH)'], ['autoshop', 'อู่ / คาร์แคร์ / ตรอ.'], ['carowner', 'เจ้าของรถทั่วไป']].forEach(([v, lbl]) => {
+    const o = E('option', '', lbl); o.value = v; seg.appendChild(o);
+  });
+  const go1 = E('button', 'pri g', 'บันทึกผู้สนใจ/สมาชิก');
+  go1.onclick = async () => {
+    const n = name.value.trim(), ct = contact.value.trim();
+    if (!n || !ct) { out.textContent = 'ใส่ชื่อและเบอร์โทร/LINE ก่อน'; return; }
+    if (await sendCmd('สมัครสมาชิก ' + n + ' ' + ct + ' ' + seg.value, { out: out })) {
+      name.value = ''; contact.value = '';
+    }
+  };
+  c.appendChild(frm(name, contact, seg, go1));
+
+  const mName = inp('ชื่อสมาชิกที่ส่งเคส');
+  const plate = inp('ทะเบียนรถ เช่น กข1234');
+  const pType = E('select');
+  pType.setAttribute('aria-label', 'ประเภทประกัน');
+  ['ชั้น 1', '2+', '3+', 'พ.ร.บ.', 'อื่นๆ'].forEach(t => {
+    const o = E('option', '', t); o.value = t; pType.appendChild(o);
+  });
+  const go2 = E('button', 'pri', 'ส่งทะเบียนเข้าทีม');
+  go2.onclick = async () => {
+    const mn = mName.value.trim(), pl = plate.value.trim();
+    if (!mn || !pl) { out.textContent = 'ใส่ชื่อสมาชิกและทะเบียนรถก่อน'; return; }
+    if (await sendCmd('ส่งทะเบียน ' + mn + ' ' + pl + ' ' + pType.value, { out: out })) {
+      mName.value = ''; plate.value = '';
+    }
+  };
+  c.appendChild(frm(mName, plate, pType, go2));
+}
+
 const FORMS = {
   income: ['➕ บันทึกรายได้ (แยกตามแอป)', fIncome],
   cash: ['💵 เงินสด', fCash],
   pay: ['✅ จ่ายแล้ว / 📌 ค้างจ่าย', fPay],
   captain: ['🛡️ บันทึกเคสประกัน Captain', fCaptain],
+  partner: ['🤝 รับสมาชิก / ส่งทะเบียน FairDee', fPartner],
   solar: ['☀️ อัปเดต BlueRing Solar', fSolar],
   health: ['💪 บันทึกออกกำลังกาย Healthy', fHealth]
 };
@@ -1488,7 +1530,7 @@ if (flCardsBtn && flCardsWrap) {
 [['วันนี้ต้องหาเท่าไร', '🎯 วันนี้ต้องหา'], ['/bills', '🧾 รายการจ่าย'], ['/summary', '📊 สรุปรายได้']]
   .forEach(a => tbBtn(tbM, hM, 'q' + a[0], a[1], quick(a[0])));
 ['income', 'cash', 'pay'].forEach(k => tbBtn(tbM, hM, k, FORMS[k][0].split(' (')[0], FORMS[k][1], FORMS[k][0]));
-['captain', 'solar', 'health'].forEach(k => tbBtn(tbA, hA, k, FORMS[k][0], FORMS[k][1], FORMS[k][0]));
+['captain', 'partner', 'solar', 'health'].forEach(k => tbBtn(tbA, hA, k, FORMS[k][0], FORMS[k][1], FORMS[k][0]));
 
 // ---------- รายละเอียดเมื่อกดช่องสรุป + เมนูของหมวดนั้น ----------
 const ln = t => E('div', 'ln2', t);

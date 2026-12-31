@@ -10,6 +10,8 @@
 
 const SHEET_CAPTAIN = 'Captain_Cases';
 const CAPTAIN_HEADERS = ['Timestamp', 'Date', 'Customer', 'Type', 'Premium', 'RenewalDate', 'Status', 'PaymentMode', 'InstalmentPaid', 'InstalmentTotal', 'NextDueDate', 'Commission', 'Note'];
+const SHEET_PARTNERS = 'Captain_Partners';
+const PARTNER_HEADERS = ['Timestamp', 'Date', 'Name', 'Contact', 'Segment', 'Status', 'FairDeeCode', 'FirstPlateSent', 'ReferredPlatesCount', 'Source', 'Note'];
 const CAPTAIN_LICENSE_DUE = '2027-04-05'; // ครบกำหนดส่งใบอนุญาตนายหน้า FairDee (05/04/2570)
 const SHEET_HEALTH = 'Health_Log';
 const SHEET_MSTATE = 'Modules_State';
@@ -85,6 +87,7 @@ function ensureSolarHistory_() {
 function setupModuleSheets() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   modEnsureSheet_(ss, SHEET_CAPTAIN, CAPTAIN_HEADERS);
+  modEnsureSheet_(ss, SHEET_PARTNERS, PARTNER_HEADERS);
   modEnsureSheet_(ss, SHEET_HEALTH, ['Timestamp', 'Date', 'Activity', 'Minutes', 'Note']);
   ensureSolarHistory_();
   const st = modEnsureSheet_(ss, SHEET_MSTATE, ['Module', 'Key', 'Value', 'UpdatedAt']);
@@ -238,6 +241,77 @@ function modulesCommand_(chat, text) {
     }
     const res = captainPayInstalment_(m[1].trim(), m[2] || '');
     send_(chat, res ? ('🛡️ บันทึกงวดผ่อน <b>' + esc_(m[1].trim()) + '</b> (' + res.paid + '/' + res.total + ')' + (res.status === 'closed' ? ' · ครบแล้ว 🎉' : '')) : ('ไม่พบเคสผ่อนของ <b>' + esc_(m[1].trim()) + '</b>'));
+    return true;
+  }
+
+  if (low === '/partners') {
+    const p = captainPartnerSummary_();
+    send_(chat,
+      '<b>🤝 เครือข่ายสมาชิก Captain x FairDee (FM-146417)</b>\n' +
+      '• ลีด/เช็กเบี้ย: <b>' + p.leads + '</b> คน (สัปดาห์นี้ +' + p.leadsWeek + ')\n' +
+      '• สมัคร FairDee แล้ว: <b>' + p.joined + '</b> คน (สัปดาห์นี้ +' + p.joinedWeek + ')\n' +
+      '• ส่งทะเบียนแล้ว: <b>' + p.active + '</b> คน (Activation <b>' + p.activationPct + '%</b>)\n' +
+      '• ทะเบียนที่ส่งเข้าระบบรวม: <b>' + p.platesTotal + '</b> เคส'
+    );
+    return true;
+  }
+
+  if (t.indexOf('สมัครสมาชิก ') === 0) {
+    const rest = t.slice(12).trim();
+    const m = rest.match(/^(\S+)\s+(\S+)(?:\s+(driver|autoshop|carowner))?(?:\s+(.+))?$/i);
+    if (!m) {
+      send_(chat, 'ตัวอย่าง: <code>สมัครสมาชิก สมชาย 0812345678 driver</code> (กลุ่ม: driver, autoshop, carowner)');
+      return true;
+    }
+    const name = m[1].trim();
+    const contact = m[2].trim();
+    const seg = (m[3] || 'driver').toLowerCase();
+    const note = (m[4] || '').trim();
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sh = modEnsureSheet_(ss, SHEET_PARTNERS, PARTNER_HEADERS);
+    const now = new Date();
+    sh.appendRow([now, modFmtDate_(now), name, contact, seg, 'lead', '', 'no', 0, 'manual', note]);
+    if (typeof logEvent_ === 'function') logEvent_('Captain รับลีดสมาชิก: ' + name + ' (' + seg + ')');
+    send_(chat,
+      '🤝 บันทึกผู้สนใจเข้าเครือข่ายแล้ว: <b>' + esc_(name) + '</b> (' + esc_(seg) + ')\n' +
+      '• ติดต่อ: ' + esc_(contact) + '\n' +
+      '• ส่งข้อความต้อนรับต่อได้: "สมัครสมาชิก FairDee ฟรี 0 บาท ส่งรูปรถ/ทะเบียนมาเช็กเบี้ยคันตัวเองก่อนได้เลย ไม่มีขั้นต่ำ ไม่ต้องหาลูกทีม"'
+    );
+    return true;
+  }
+
+  if (t.indexOf('อัปเดตสมาชิก ') === 0) {
+    const rest = t.slice(13).trim();
+    const m = rest.match(/^(.+?)\s+(lead|rate_checked|joined|active)(?:\s+(\S+))?$/i);
+    if (!m) {
+      send_(chat, 'ตัวอย่าง: <code>อัปเดตสมาชิก สมชาย joined FM-199999</code> (สถานะ: lead, rate_checked, joined, active)');
+      return true;
+    }
+    const ok = captainUpdatePartner_(m[1].trim(), m[2].toLowerCase(), m[3] || '');
+    send_(chat, ok ? ('🤝 อัปเดตสมาชิก <b>' + esc_(m[1].trim()) + '</b> → <code>' + m[2].toLowerCase() + '</code>' + (m[3] ? ' (' + esc_(m[3]) + ')' : '')) : ('ไม่พบสมาชิกชื่อ/เบอร์ <b>' + esc_(m[1].trim()) + '</b>'));
+    return true;
+  }
+
+  if (t.indexOf('ส่งทะเบียน ') === 0) {
+    const rest = t.slice(11).trim();
+    const m = rest.match(/^(\S+)\s+(.+?)(?:\s+(ชั้น\s*1|2\+|3\+|พ\.ร\.บ\.|อื่นๆ))?$/i);
+    if (!m) {
+      send_(chat, 'ตัวอย่าง: <code>ส่งทะเบียน สมชาย กข1234 ชั้น 1</code>');
+      return true;
+    }
+    const partnerName = m[1].trim();
+    const plate = m[2].trim();
+    const type = (m[3] || 'ชั้น 1').replace(/\s+/g, ' ');
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const cSh = modEnsureSheet_(ss, SHEET_CAPTAIN, CAPTAIN_HEADERS);
+    const now = new Date();
+    cSh.appendRow([now, modFmtDate_(now), plate, type, 0, '', 'open', 'full', 0, 0, '', 0, 'แนะนำโดย: ' + partnerName]);
+    const pHit = captainRecordPartnerPlate_(partnerName);
+    if (typeof logEvent_ === 'function') logEvent_('Captain รับทะเบียนจาก ' + partnerName + ': ' + plate);
+    send_(chat,
+      '🛡️ รับทะเบียนจากสมาชิก <b>' + esc_(partnerName) + '</b> แล้ว: <b>' + esc_(plate) + '</b> (' + esc_(type) + ')\n' +
+      (pHit ? '• อัปเดตสถิติสมาชิก: ส่งแล้ว ' + pHit.count + ' เคส (สถานะ active)' : '• หมายเหตุ: ยังไม่มีชื่อใน Captain_Partners (บันทึกเคสให้แล้ว)')
+    );
     return true;
   }
 
@@ -659,8 +733,122 @@ function captainStatus_() {
     licenseDue: CAPTAIN_LICENSE_DUE,
     renewalList: renewalList,
     instalmentAlerts: instalmentAlerts,
+    partners: captainPartnerSummary_(),
     note: 'ข้อมูลจากชีต Captain_Cases (FairDee)'
   };
+}
+
+// ===================== CAPTAIN PARTNER NETWORK & PUBLIC LINE OA INTAKE =====================
+function captainPartnerSummary_() {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_PARTNERS);
+  if (!sh) return { leads: 0, leadsWeek: 0, joined: 0, joinedWeek: 0, active: 0, activationPct: 0, platesTotal: 0 };
+  const rows = modReadRows_(SHEET_PARTNERS);
+  const weekMs = Date.now() - 7 * 86400000;
+  let leads = 0, leadsWeek = 0, joined = 0, joinedWeek = 0, active = 0, platesTotal = 0;
+  rows.forEach(function (r) {
+    const st = String(r[5] || '').toLowerCase();
+    const firstSent = String(r[7] || '').toLowerCase() === 'yes';
+    const plates = Number(r[8]) || 0;
+    const ts = r[0] instanceof Date ? r[0].getTime() : new Date(r[0]).getTime();
+    const inWeek = !isNaN(ts) && ts >= weekMs;
+    if (st === 'lead' || st === 'rate_checked') {
+      leads++;
+      if (inWeek) leadsWeek++;
+    } else if (st === 'joined' || st === 'active') {
+      joined++;
+      if (inWeek) joinedWeek++;
+      if (st === 'active' || firstSent || plates > 0) active++;
+    }
+    platesTotal += plates;
+  });
+  const activationPct = joined > 0 ? Math.round((active / joined) * 100) : 0;
+  return { leads: leads, leadsWeek: leadsWeek, joined: joined, joinedWeek: joinedWeek, active: active, activationPct: activationPct, platesTotal: platesTotal };
+}
+
+function captainUpdatePartner_(query, status, fairdeeCode) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_PARTNERS);
+  if (!sh || sh.getLastRow() <= 1) return false;
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, PARTNER_HEADERS.length).getValues();
+  const q = String(query || '').toLowerCase();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i][2] || '').toLowerCase().indexOf(q) >= 0 || String(rows[i][3] || '').toLowerCase().indexOf(q) >= 0) {
+      const rNum = i + 2;
+      sh.getRange(rNum, 6).setValue(status);
+      if (fairdeeCode) sh.getRange(rNum, 7).setValue(fairdeeCode);
+      if (typeof logEvent_ === 'function') logEvent_('Captain อัปเดตสมาชิก: ' + rows[i][2] + ' -> ' + status);
+      return true;
+    }
+  }
+  return false;
+}
+
+function captainRecordPartnerPlate_(partnerName) {
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_PARTNERS);
+  if (!sh || sh.getLastRow() <= 1) return null;
+  const rows = sh.getRange(2, 1, sh.getLastRow() - 1, PARTNER_HEADERS.length).getValues();
+  const q = String(partnerName || '').toLowerCase();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i][2] || '').toLowerCase().indexOf(q) >= 0 || String(rows[i][3] || '').toLowerCase().indexOf(q) >= 0) {
+      const rNum = i + 2;
+      const nextCount = (Number(rows[i][8]) || 0) + 1;
+      sh.getRange(rNum, 6).setValue('active');
+      sh.getRange(rNum, 8, 1, 2).setValues([['yes', nextCount]]);
+      return { name: rows[i][2], count: nextCount };
+    }
+  }
+  return null;
+}
+
+function captainPublicWelcome_() {
+  return (
+    '🛡️ สวัสดีครับ! ยินดีต้อนรับสู่ Captain x FairDee (ทีม FM-146417)\n\n' +
+    '✅ สมัครสมาชิก FairDee ฟรี 0 บาท ไม่มีขั้นต่ำ ไม่ต้องหาลูกทีม\n' +
+    '✅ ซื้อ พ.ร.บ. / ประกันรถตัวเองราคาสมาชิก (10-18% ตามบริษัท)\n' +
+    '✅ อยากมีรายได้เสริม? แค่พิมพ์ทะเบียนรถ + ประเภทประกัน (หรือส่งรูป) ที่นี่ ทีม Captain เช็กเบี้ย ปิดการขาย และดูแลต่ออายุให้ครบครับ\n\n' +
+    '📌 เริ่มต้นง่ายๆ พิมพ์: "เช็กเบี้ย <ทะเบียนรถ> <ชั้น 1/2+/3+/พ.ร.บ.>" หรือพิมพ์ "สมัคร" ได้เลยครับ'
+  );
+}
+
+function captainPublicLineReply_(uid, text) {
+  const t = String(text || '').trim();
+  if (!t) return '';
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const pSh = modEnsureSheet_(ss, SHEET_PARTNERS, PARTNER_HEADERS);
+  const cache = CacheService.getScriptCache();
+  const shortUid = String(uid || '').slice(-8);
+
+  // บันทึกลีดสาธารณะลง Captain_Partners (กันบันทึกซ้ำในวันเดียวกันด้วย cache)
+  const seenKey = 'pub_lead_' + shortUid + '_' + modFmtDate_(new Date());
+  if (!cache.get(seenKey)) {
+    const now = new Date();
+    const seg = /อู่|ร้าน|คาร์แคร์|ตรอ/i.test(t) ? 'autoshop' : (/ขับ|แท็กซี่|แกร็บ|โบลท์|ไรเดอร์/i.test(t) ? 'driver' : 'carowner');
+    pSh.appendRow([now, modFmtDate_(now), 'LINE_' + shortUid, uid, seg, 'lead', '', 'no', 0, 'LINE_OA_Public', t.slice(0, 120)]);
+    cache.put(seenKey, '1', 43200);
+    if (typeof logEvent_ === 'function') logEvent_('Captain ลีดใหม่จาก LINE OA: LINE_' + shortUid);
+  }
+
+  // ถ้าส่งคำว่า "เช็กเบี้ย" หรือทะเบียนรถ บันทึกลง Captain_Cases ให้ทีมตอบกลับทันที
+  if (/เช็กเบี้ย|เช็คเบี้ย|พ\.?ร\.?บ|ชั้น\s*1|2\+|3\+/i.test(t)) {
+    const cSh = modEnsureSheet_(ss, SHEET_CAPTAIN, CAPTAIN_HEADERS);
+    const now = new Date();
+    cSh.appendRow([now, modFmtDate_(now), 'LINE_' + shortUid, 'อื่นๆ', 0, '', 'open', 'full', 0, 0, '', 0, 'จาก LINE สาธารณะ: ' + t.slice(0, 100)]);
+    return (
+      '🛡️ รับข้อมูลเรียบร้อยแล้วครับ!\n' +
+      '• ข้อความ: ' + t.slice(0, 120) + '\n\n' +
+      'หากยังไม่ได้แจ้ง รบกวนพิมพ์ **ทะเบียนรถ + รุ่นรถ + ปีรถ + เบอร์ติดต่อ** ทิ้งไว้ได้เลย ทีม Captain จะเช็กเบี้ยเรทสมาชิก FairDee ส่งให้ทันทีครับ'
+    );
+  }
+
+  if (/สมัคร|สนใจ|สมาชิก|ค่าแนะนำ|นายหน้า/i.test(t)) {
+    return (
+      '🤝 ขอบคุณที่สนใจเข้าร่วมเครือข่าย Captain x FairDee (0 บาท)\n\n' +
+      '• ไม่มีค่าสมัคร ไม่มีบังคับยอด ไม่ต้องมีบัตรนายหน้าก่อน\n' +
+      '• ใช้ซื้อ พ.ร.บ./ประกันรถตัวเองในเรทสมาชิก หรือส่งทะเบียนเพื่อน/ลูกค้ามาให้ทีมปิดการขายให้ก็ได้\n\n' +
+      '📌 รบกวนพิมพ์ **ชื่อเล่น + เบอร์โทร + อาชีพ/กลุ่มรถ** ทิ้งไว้ได้เลยครับ ทีมงานจะส่งลิงก์เช็กเบี้ยและสมัครสมาชิกให้ภายใน 5 นาที'
+    );
+  }
+
+  return captainPublicWelcome_();
 }
 
 function modStateMap_(mod) {

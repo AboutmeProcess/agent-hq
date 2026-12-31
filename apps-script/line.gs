@@ -178,7 +178,13 @@ function lineWebhook_(e) {
         return;
       }
       if (uid !== owner) {
-        console.log('ข้อความ LINE จากบุคคลอื่น: ' + uid);
+        // บุคคลทั่วไป/ผู้สนใจเครือข่าย Captain x FairDee: ตอบกลับเฉพาะเมนูสาธารณะ (ห้ามเข้า handleText_)
+        if (ev.type === 'follow' && typeof captainPublicWelcome_ === 'function') {
+          lineReply_(ev.replyToken, captainPublicWelcome_());
+        } else if (ev.type === 'message' && ev.message && ev.message.type === 'text' && typeof captainPublicLineReply_ === 'function') {
+          const pubReply = captainPublicLineReply_(uid, ev.message.text);
+          if (pubReply) lineReply_(ev.replyToken, pubReply);
+        }
         return;
       }
 
